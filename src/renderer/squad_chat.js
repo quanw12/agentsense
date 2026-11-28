@@ -150,6 +150,11 @@
     // Active thread: 'chan:<id>' or 'dm:<bot_id>'
     let active_thread_id = 'chan:chan-squad';
     let messages = [];
+    const drafts = new Map();
+    let rendered_chat_key = null;
+    let state_request = 0;
+    let pending_history = null;
+    let clear_thread_button = null;
     let computer_drawer_open = true;
     let inspected_bot_id = null;
     let computer_tab = 'screen'; // 'screen' | 'browser' | 'env'
@@ -163,6 +168,7 @@
     const center = el('section', 'sq_center');
     const drawer = el('aside', 'sq_computer_drawer');
     const stream = el('div', 'sq_stream');
+    const msg_list = el('div', 'sq_messages');
     const status_bar = el('div', 'sq_status_bar');
     status_bar.setAttribute('role', 'status');
     const status_title = el('strong', 'sq_status_title');
@@ -237,12 +243,55 @@
       return active_bot();
     }
 
+    function chat_key() {
+      return JSON.stringify([current_workspace?.id ?? null, active_thread_id]);
+    }
+
+    function sync_chat_context() {
+      const key = chat_key();
+      if (rendered_chat_key !== key) {
+        rendered_chat_key = key;
+        pending_history = null;
+        messages = [];
+        msg_list.scrollTop = 0;
+        render_all();
+      }
+      return key;
+    }
+
+    async function load_thread_messages() {
+      const key = sync_chat_context();
+      if (!current_workspace) return;
+      const request = new Map();
+      pending_history = request;
+      let history;
+      try {
+        history = await window.hub.squad.list_messages(current_workspace.id, active_thread_id);
+      } catch (error) {
+        if (pending_history === request) pending_history = null;
+        return;
+      }
+      if (pending_history !== request || chat_key() !== key) return;
+      pending_history = null;
+      const history_ids = new Set(history.map((message) => message.id));
+      messages = history.map((message) => request.get(message.id)?.message ?? message);
+      for (const { added, message } of request.values()) {
+        if (added && !history_ids.has(message.id)) messages.push(message);
+      }
+      render_messages();
+    }
+
     async function load_state_and_messages() {
       if (!window.hub || !window.hub.squad) return;
-      const ws_id = current_workspace ? current_workspace.id : null;
+      const request = ++state_request;
+      sync_chat_context();
+      const ws_id = current_workspace?.id ?? null;
       try {
-        squad_state = await window.hub.squad.get_state(ws_id);
+        const next_state = await window.hub.squad.get_state(ws_id);
+        if (request !== state_request) return;
+        squad_state = next_state;
       } catch (error) {
+        if (request !== state_request) return;
         console.error('squad.get_state failed:', error);
       }
       // Validate active_thread_id
@@ -258,17 +307,10 @@
       if (bot && (!inspected_bot_id || !squad_state.bots.some((b) => b.id === inspected_bot_id))) {
         inspected_bot_id = bot.id;
       }
-      if (ws_id) {
-        try {
-          messages = await window.hub.squad.list_messages(ws_id, active_thread_id);
-        } catch (error) {
-          messages = [];
-        }
-      } else {
-        messages = [];
-      }
+      sync_chat_context();
       render_all();
       refresh_computer_screen();
+      await load_thread_messages();
     }
 
     async function select_thread(thread_id) {
@@ -279,13 +321,9 @@
         const b = active_bot();
         if (b) inspected_bot_id = b.id;
       }
-      if (current_workspace) {
-        messages = await window.hub.squad.list_messages(current_workspace.id, active_thread_id).catch(() => []);
-      } else {
-        messages = [];
-      }
-      render_all();
+      const load = load_thread_messages();
       refresh_computer_screen();
+      await load;
     }
 
     // ---- Render Left Rail ----
@@ -381,7 +419,6 @@
 
     // ---- Render Center Chat ----
     function render_center() {
-      stream.replaceChildren();
       const header = el('div', 'sq_chat_header');
       const left = el('div', 'sq_chat_header_left');
       const target_bot = active_bot();
@@ -516,8 +553,90 @@
 
       header.append(left, controls);
 
-      // Messages Stream
-      const msg_list = el('div', 'sq_messages');
+      const composer = el('div', 'sq_composer');
+      const mention_bar = el('div', 'sq_mention_bar');
+      mention_bar.append(el('span', 'sq_mention_label', 'Address:'));
+
+      const composer_key = chat_key();
+      const input = el('textarea', 'sq_input');
+      input.rows = 2;
+      input.placeholder = chan
+        ? `Message #${chan.name} — type @lead, @builder, @scout, @qa or @all (Enter to send, Shift+Enter for newline)`
+        : `Message ${target_bot ? target_bot.name : 'bot'} (${target_bot ? target_bot.agent_id : 'cli'})…`;
+      input.value = drafts.get(composer_key) || '';
+      const save_draft = () => {
+        if (input.value) drafts.set(composer_key, input.value);
+        else drafts.delete(composer_key);
+      };
+      input.addEventListener('input', save_draft);
+
+      const insert_mention = (tag) => {
+        const cur = input.value;
+        input.value = cur ? `${cur.trimEnd()} ${tag} ` : `${tag} `;
+        save_draft();
+        input.focus();
+      };
+
+      const all_pill = el('button', 'sq_mention_pill', '@all (Entire Squad)');
+      all_pill.type = 'button';
+      all_pill.addEventListener('click', () => insert_mention('@all'));
+      mention_bar.append(all_pill);
+
+      for (const b of squad_state.bots) {
+        const pill = el('button', 'sq_mention_pill', `@${b.handle}`);
+        pill.type = 'button';
+        pill.addEventListener('click', () => insert_mention(`@${b.handle}`));
+        mention_bar.append(pill);
+      }
+
+      const clear_btn = el('button', 'sq_mention_pill', 'Clear thread');
+      clear_btn.type = 'button';
+      clear_btn.style.marginLeft = 'auto';
+      clear_btn.addEventListener('click', async () => {
+        if (!current_workspace || composer_key !== chat_key()) return;
+        await window.hub.squad.clear_messages(current_workspace.id, active_thread_id);
+        if (composer_key === chat_key()) await load_thread_messages();
+      });
+      clear_thread_button = clear_btn;
+      mention_bar.append(clear_btn);
+
+      const send_btn = el('button', 'sq_btn primary', 'Send');
+      send_btn.type = 'button';
+      send_btn.dataset.action = 'send_squad_message';
+      const send_draft = () => {
+        const text = input.value.trim();
+        if (!text || composer_key !== chat_key()) return;
+        if (current_workspace) {
+          input.value = '';
+          save_draft();
+        }
+        submit_chat_message(text);
+      };
+      send_btn.addEventListener('click', send_draft);
+
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          send_draft();
+        }
+      });
+
+      const row = el('div', 'sq_composer_row');
+      row.append(input, send_btn);
+      composer.append(mention_bar, row);
+
+      const before = msg_list.scrollTop;
+      stream.replaceChildren(header, msg_list, composer);
+      msg_list.scrollTop = before;
+      render_messages();
+    }
+
+    function render_messages() {
+      const scroll_top = msg_list.scrollTop;
+      const follow = msg_list.scrollHeight - msg_list.clientHeight - scroll_top <= 24;
+      const chan = active_channel();
+      const target_bot = active_bot();
+      msg_list.replaceChildren();
       if (!current_workspace) {
         const empty = el('div', 'sq_empty_state');
         empty.append(
@@ -564,74 +683,9 @@
         }
       }
 
-      // Composer
-      const composer = el('div', 'sq_composer');
-      const mention_bar = el('div', 'sq_mention_bar');
-      mention_bar.append(el('span', 'sq_mention_label', 'Address:'));
-
-      const input = el('textarea', 'sq_input');
-      input.rows = 2;
-      input.placeholder = chan
-        ? `Message #${chan.name} — type @lead, @builder, @scout, @qa or @all (Enter to send, Shift+Enter for newline)`
-        : `Message ${target_bot ? target_bot.name : 'bot'} (${target_bot ? target_bot.agent_id : 'cli'})…`;
-
-      const insert_mention = (tag) => {
-        const cur = input.value;
-        input.value = cur ? `${cur.trimEnd()} ${tag} ` : `${tag} `;
-        input.focus();
-      };
-
-      const all_pill = el('button', 'sq_mention_pill', '@all (Entire Squad)');
-      all_pill.type = 'button';
-      all_pill.addEventListener('click', () => insert_mention('@all'));
-      mention_bar.append(all_pill);
-
-      for (const b of squad_state.bots) {
-        const pill = el('button', 'sq_mention_pill', `@${b.handle}`);
-        pill.type = 'button';
-        pill.addEventListener('click', () => insert_mention(`@${b.handle}`));
-        mention_bar.append(pill);
-      }
-
-      if (messages.length > 0 && current_workspace) {
-        const clear_btn = el('button', 'sq_mention_pill', 'Clear thread');
-        clear_btn.type = 'button';
-        clear_btn.style.marginLeft = 'auto';
-        clear_btn.addEventListener('click', async () => {
-          await window.hub.squad.clear_messages(current_workspace.id, active_thread_id);
-          messages = [];
-          render_center();
-        });
-        mention_bar.append(clear_btn);
-      }
-
-      const row = el('div', 'sq_composer_row');
-      const send_btn = el('button', 'sq_btn primary', 'Send');
-      send_btn.type = 'button';
-      send_btn.dataset.action = 'send_squad_message';
-      send_btn.addEventListener('click', () => {
-        const val = input.value.trim();
-        if (!val) return;
-        input.value = '';
-        submit_chat_message(val);
-      });
-
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && !event.shiftKey) {
-          event.preventDefault();
-          const val = input.value.trim();
-          if (!val) return;
-          input.value = '';
-          submit_chat_message(val);
-        }
-      });
-
-      row.append(input, send_btn);
-      composer.append(mention_bar, row);
-
-      stream.append(header, msg_list, composer);
+      clear_thread_button.hidden = !current_workspace || messages.length === 0;
       render_status();
-      msg_list.scrollTop = msg_list.scrollHeight;
+      msg_list.scrollTop = follow ? msg_list.scrollHeight : scroll_top;
     }
 
     function build_message_node(msg) {
@@ -1232,6 +1286,20 @@
     }
 
     // Subscribe to real-time squad IPC events
+    function receive_message(payload, added) {
+      if (!payload?.message || !current_workspace || payload.workspace_id !== current_workspace.id || payload.thread_id !== active_thread_id) return;
+      const message = payload.message;
+      if (pending_history) {
+        const previous = pending_history.get(message.id);
+        pending_history.set(message.id, { message, added: added || previous?.added });
+      }
+      const idx = messages.findIndex((item) => item.id === message.id);
+      if (added && idx === -1) messages.push(message);
+      else if (!added && idx !== -1) messages[idx] = message;
+      else return;
+      render_messages();
+    }
+
     if (window.hub && window.hub.squad) {
       window.hub.squad.on_state_changed((next_state) => {
         if (!next_state) return;
@@ -1239,24 +1307,10 @@
         render_rail();
         render_drawer();
       });
-      window.hub.squad.on_message_added((payload) => {
-        if (!payload || !current_workspace) return;
-        if (payload.workspace_id === current_workspace.id && payload.thread_id === active_thread_id) {
-          if (!messages.some((m) => m.id === payload.message.id)) {
-            messages.push(payload.message);
-            render_center();
-          }
-        }
-      });
+      window.hub.squad.on_message_added((payload) => receive_message(payload, true));
       window.hub.squad.on_message_updated((payload) => {
         if (!payload || !current_workspace) return;
-        if (payload.workspace_id === current_workspace.id && payload.thread_id === active_thread_id) {
-          const idx = messages.findIndex((m) => m.id === payload.message.id);
-          if (idx !== -1) {
-            messages[idx] = payload.message;
-            render_center();
-          }
-        }
+        receive_message(payload, false);
         refresh_computer_screen();
       });
     }

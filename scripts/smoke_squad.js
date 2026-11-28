@@ -68,16 +68,35 @@ async function run(window) {
   await js(`window.testWs = await window.hub.workspaces.add(${JSON.stringify(fixture)});
     await window.__sidebar.refresh();`);
 
-  // Click the 💬 Squad button in the sidebar mode switcher
+  // Click the Squad button in the sidebar mode switcher
   await js(`document.querySelector('.sidebar_mode_btn[data-mode="squad"]').click()`);
   await until(() => js('!document.getElementById("squad_host").hidden'), 'squad host visible');
-  check('clicking 💬 Squad switches main area to OpenMausBot Squad Chat', await js('!document.getElementById("squad_host").hidden && document.getElementById("terminal_grid").hidden'));
+  check('clicking Squad switches main area to OpenMausBot Squad Chat', await js('!document.getElementById("squad_host").hidden && document.getElementById("terminal_grid").hidden'));
 
   // Check starter roster & channels
   await until(() => js('document.querySelectorAll(".sq_nav_row[data-bot_id]").length === 4'), '4 starter bots rendered');
   check('4 starter bots and 3 channels are rendered in the left rail', await js(
     'document.querySelectorAll(".sq_nav_row[data-bot_id]").length === 4 && document.querySelectorAll(".sq_nav_row[data-thread_id^=\'chan:\']").length === 3'
   ));
+
+  await js(`(() => {
+    window.squadDraftInput = document.querySelector('.sq_input');
+    window.squadDraftInput.value = 'Unsent draft';
+    window.squadDraftInput.dispatchEvent(new Event('input'));
+    window.squadDraftInput.focus();
+    window.squadDraftInput.setSelectionRange(2, 4);
+  })()`);
+  const draft_thread = await js('document.querySelector(".sq_nav_row.active").dataset.thread_id');
+  contents.send('squad:message_added', {
+    workspace_id: await js('window.testWs.id'),
+    thread_id: draft_thread,
+    message: { id: 'smoke-stream', sender_type: 'bot', sender_name: 'Smoke', text: 'Streaming reply', status: 'working' },
+  });
+  await until(() => js('document.querySelector(".sq_msg_text")?.textContent === "Streaming reply"'), 'streamed reply visible');
+  check('streaming preserves the draft, focus and caret', await js(`
+    document.querySelector('.sq_input') === window.squadDraftInput && document.activeElement === window.squadDraftInput &&
+    window.squadDraftInput.value === 'Unsent draft' && window.squadDraftInput.selectionStart === 2 && window.squadDraftInput.selectionEnd === 4
+  `));
 
   // Select 1-on-1 DM with @builder and switch its CLI brain to PowerShell ('terminal') so we can run a deterministic command on any PC
   await js(`document.querySelector('.sq_nav_row[data-bot_id="bot-builder"]').click()`);
