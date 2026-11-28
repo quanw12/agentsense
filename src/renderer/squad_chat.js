@@ -4,15 +4,25 @@
   'use strict';
 
   const SANDBOX_LABELS = {
-    worktree: '🌳 Git worktree',
-    wsl: '🐧 WSL shell',
-    docker: '🐳 Docker shell',
-    local: '📁 Shared folder',
+    worktree: 'Git worktree',
+    wsl: 'WSL shell',
+    docker: 'Docker shell',
+    local: 'Shared folder',
+  };
+
+  const BOT_STATUS_LABELS = {
+    idle: 'Idle',
+    running: 'Running',
+    working: 'Working',
+    waiting: 'Needs approval',
+    done: 'Ready',
+    exited: 'Stopped',
+    ended: 'Stopped',
   };
 
   const PLAYBOOK_TEMPLATES = {
     default_squad: {
-      label: '🦊 Default OpenMaus Squad (Lead + Builder + Grok Scout + QA)',
+      label: 'Default OpenMaus Squad (Lead + Builder + Grok Scout + QA)',
       markdown: [
         '# AgentSense Team Playbook',
         '',
@@ -65,7 +75,7 @@
       ].join('\n'),
     },
     fullstack_trio: {
-      label: '🚀 Full-Stack Startup Trio (Architect + Frontend + Backend)',
+      label: 'Full-Stack Startup Trio (Architect + Frontend + Backend)',
       markdown: [
         '# AgentSense Team Playbook',
         '',
@@ -115,51 +125,6 @@
     return node;
   }
 
-  function svg_el(name, attrs) {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
-    for (const key of Object.keys(attrs || {})) node.setAttribute(key, attrs[key]);
-    return node;
-  }
-
-  // A small original desk bot. CSS animates it. No image file and no animation frame loop.
-  function create_squad_mascot() {
-    const root = el('div', 'sq_mascot');
-    root.dataset.state = 'idle';
-    const svg = svg_el('svg', { class: 'sq_mascot_svg', viewBox: '0 0 64 52', 'aria-hidden': 'true' });
-    const bob = svg_el('g', { class: 'sq_bob' });
-    bob.append(
-      svg_el('line', { class: 'sq_antenna', x1: '32', y1: '9', x2: '32', y2: '3' }),
-      svg_el('circle', { class: 'sq_antenna_dot', cx: '32', cy: '3', r: '2.2' }),
-      svg_el('rect', { class: 'sq_shell sq_head', x: '18', y: '9', width: '28', height: '16', rx: '6' })
-    );
-    const eyes = svg_el('g', { class: 'sq_eyes' });
-    eyes.append(
-      svg_el('rect', { class: 'sq_eye', x: '23', y: '14', width: '6', height: '6', rx: '2' }),
-      svg_el('rect', { class: 'sq_eye', x: '35', y: '14', width: '6', height: '6', rx: '2' }),
-      svg_el('rect', { class: 'sq_pupil', x: '25', y: '16', width: '2.4', height: '2.4', rx: '1' }),
-      svg_el('rect', { class: 'sq_pupil', x: '37', y: '16', width: '2.4', height: '2.4', rx: '1' })
-    );
-    bob.append(eyes);
-    bob.append(svg_el('rect', { class: 'sq_shell sq_body', x: '16', y: '27', width: '32', height: '16', rx: '5' }));
-    bob.append(svg_el('rect', { class: 'sq_screen', x: '26', y: '31', width: '12', height: '7', rx: '1.5' }));
-    const arm_left = svg_el('g', { class: 'sq_arm sq_arm_left' });
-    arm_left.append(svg_el('rect', { class: 'sq_arm_shape', x: '5', y: '29', width: '12', height: '5', rx: '2' }));
-    const arm_right = svg_el('g', { class: 'sq_arm sq_arm_right' });
-    arm_right.append(svg_el('rect', { class: 'sq_arm_shape', x: '47', y: '29', width: '12', height: '5', rx: '2' }));
-    bob.append(arm_left, arm_right, svg_el('rect', { class: 'sq_feet', x: '22', y: '43', width: '20', height: '3', rx: '1.5' }));
-    svg.append(bob);
-
-    const copy = el('div', 'sq_mascot_copy');
-    const title = el('div', 'sq_mascot_title', 'Ready');
-    const detail = el('div', 'sq_mascot_detail', 'Send a prompt and the bot gets to work.');
-    detail.setAttribute('role', 'status');
-    detail.setAttribute('aria-live', 'polite');
-    copy.append(title, detail);
-    const bar = el('div', 'sq_mascot_bar');
-    bar.append(root, copy);
-    return { bar, root, title, detail };
-  }
-
   function catalog_list() {
     return Array.isArray(window.AGENT_CATALOG) ? window.AGENT_CATALOG : [];
   }
@@ -198,11 +163,15 @@
     const center = el('section', 'sq_center');
     const drawer = el('aside', 'sq_computer_drawer');
     const stream = el('div', 'sq_stream');
-    const mascot = create_squad_mascot();
-    center.append(mascot.bar, stream);
+    const status_bar = el('div', 'sq_status_bar');
+    status_bar.setAttribute('role', 'status');
+    const status_title = el('strong', 'sq_status_title');
+    const status_detail = el('span', 'sq_status_detail');
+    status_bar.append(status_title, status_detail);
+    center.append(status_bar, stream);
     root.append(rail, center, drawer);
 
-    function squad_pose() {
+    function squad_status() {
       let waiting = 0;
       let working = 0;
       for (const msg of messages) {
@@ -212,7 +181,6 @@
       }
       if (waiting > 0) {
         return {
-          state: 'waiting',
           title: 'Needs you',
           detail: waiting === 1
             ? 'A bot is waiting for your approval.'
@@ -222,7 +190,6 @@
       if (working > 0 || sends_in_flight > 0) {
         const count = Math.max(working, 1);
         return {
-          state: 'working',
           title: 'Working',
           detail: count === 1
             ? 'The bot is working on the prompt.'
@@ -230,22 +197,15 @@
         };
       }
       return {
-        state: 'idle',
         title: 'Ready',
-        detail: 'Send a prompt and the bot gets to work.',
+        detail: '',
       };
     }
 
-    function paint_mascot() {
-      const pose = squad_pose();
-      if (
-        mascot.root.dataset.state === pose.state
-        && mascot.title.textContent === pose.title
-        && mascot.detail.textContent === pose.detail
-      ) return;
-      mascot.root.dataset.state = pose.state;
-      mascot.title.textContent = pose.title;
-      mascot.detail.textContent = pose.detail;
+    function render_status() {
+      const { title, detail } = squad_status();
+      if (status_title.textContent !== title) status_title.textContent = title;
+      if (status_detail.textContent !== detail) status_detail.textContent = detail;
     }
     container.replaceChildren(root);
 
@@ -337,7 +297,7 @@
         el('span', 'sq_rail_title', current_workspace ? current_workspace.name : 'No Workspace'),
         el('span', 'sq_rail_subtitle', `${squad_state.bots.length} Bots · OpenMaus Mode`)
       );
-      const playbook_btn = el('button', 'sq_playbook_btn', '📋 Playbooks');
+      const playbook_btn = el('button', 'sq_playbook_btn', 'Playbooks');
       playbook_btn.type = 'button';
       playbook_btn.title = 'Import or Export Portable Team Playbooks (Markdown)';
       playbook_btn.addEventListener('click', () => open_playbook_modal());
@@ -360,16 +320,15 @@
         const t_id = `chan:${chan.id}`;
         const row = el('div', 'sq_nav_row' + (active_thread_id === t_id ? ' active' : ''));
         row.dataset.thread_id = t_id;
-        const hash = el('span', 'sq_chan_hash', '#');
         const meta = el('div', 'sq_nav_meta');
         const name_line = el('div', 'sq_nav_name_line');
         name_line.append(
-          el('span', 'sq_nav_name', chan.name),
+          el('span', 'sq_nav_name', `#${chan.name}`),
           el('span', 'sq_nav_handle', `${chan.bot_ids.length} bots`)
         );
         const sub = el('div', 'sq_nav_sub', chan.description);
         meta.append(name_line, sub);
-        row.append(hash, meta);
+        row.append(meta);
         row.addEventListener('click', () => select_thread(t_id));
         li.append(row);
         chan_list.append(li);
@@ -396,25 +355,21 @@
         row.dataset.thread_id = t_id;
         row.dataset.bot_id = bot.id;
 
-        const avatar = el('div', 'sq_bot_avatar', bot.avatar || '🤖');
-        avatar.style.borderColor = bot.color || '#5b8def';
-        const dot = el('span', `sq_bot_status_dot ${status_state}`);
-        avatar.append(dot);
-
         const meta = el('div', 'sq_nav_meta');
         const name_line = el('div', 'sq_nav_name_line');
         name_line.append(
           el('span', 'sq_nav_name', bot.name),
           el('span', 'sq_nav_handle', `@${bot.handle}`)
         );
-        const sub = el('div', 'sq_nav_sub');
+        const sub = el('div', 'sq_nav_sub sq_bot_meta');
         const brain_label = bot.model_id ? `${agent_meta.label} · ${bot.model_id}` : agent_meta.label;
         sub.append(
           el('span', 'sq_pill', brain_label),
-          el('span', 'sq_pill', bot.sandbox_mode)
+          el('span', 'sq_pill', bot.sandbox_mode),
+          el('span', 'sq_pill', BOT_STATUS_LABELS[status_state] || status_state)
         );
         meta.append(name_line, sub);
-        row.append(avatar, meta);
+        row.append(meta);
         row.addEventListener('click', () => select_thread(t_id));
         li.append(row);
         bot_list.append(li);
@@ -433,22 +388,19 @@
       const chan = active_channel();
 
       if (chan) {
-        const badge = el('div', 'sq_bot_avatar', '#');
         const block = el('div', 'sq_chat_title_block');
         block.append(
           el('div', 'sq_chat_title', `#${chan.name}`),
           el('div', 'sq_chat_desc', chan.description)
         );
-        left.append(badge, block);
+        left.append(block);
       } else if (target_bot) {
-        const badge = el('div', 'sq_bot_avatar', target_bot.avatar);
-        badge.style.borderColor = target_bot.color || '#5b8def';
         const block = el('div', 'sq_chat_title_block');
         block.append(
           el('div', 'sq_chat_title', `${target_bot.name} (@${target_bot.handle})`),
           el('div', 'sq_chat_desc', target_bot.role)
         );
-        left.append(badge, block);
+        left.append(block);
       }
 
       // Controls: Brain Picker (CLI + Model + Sandbox) for target_bot
@@ -535,7 +487,7 @@
         controls.append(sb_group);
 
         // Edit bot button
-        const edit_btn = el('button', 'sq_btn', '⚙️ Bot');
+        const edit_btn = el('button', 'sq_btn', 'Edit bot');
         edit_btn.type = 'button';
         edit_btn.title = 'Customize bot persona, system prompt & sandbox';
         edit_btn.addEventListener('click', () => open_bot_modal(target_bot));
@@ -543,7 +495,7 @@
       }
 
       // Toggle Bot Computer drawer
-      const comp_btn = el('button', 'sq_btn' + (computer_drawer_open ? ' active' : ''), '🖥️ Bot Computer');
+      const comp_btn = el('button', 'sq_btn' + (computer_drawer_open ? ' active' : ''), 'Bot Computer');
       comp_btn.type = 'button';
       comp_btn.dataset.action = 'toggle_computer_drawer';
       comp_btn.title = 'Show/Hide the Bot’s isolated live screen, terminal takeover & browser sandbox';
@@ -556,7 +508,7 @@
       controls.append(comp_btn);
 
       // Switch to full Terminal Grid
-      const grid_btn = el('button', 'sq_btn', '🧩 Terminal Grid');
+      const grid_btn = el('button', 'sq_btn', 'Terminal Grid');
       grid_btn.type = 'button';
       grid_btn.title = 'Switch to the multi-pane Terminal Grid workbench';
       grid_btn.addEventListener('click', () => on_switch_to_grid());
@@ -635,14 +587,14 @@
       mention_bar.append(all_pill);
 
       for (const b of squad_state.bots) {
-        const pill = el('button', 'sq_mention_pill', `${b.avatar} @${b.handle}`);
+        const pill = el('button', 'sq_mention_pill', `@${b.handle}`);
         pill.type = 'button';
         pill.addEventListener('click', () => insert_mention(`@${b.handle}`));
         mention_bar.append(pill);
       }
 
       if (messages.length > 0 && current_workspace) {
-        const clear_btn = el('button', 'sq_mention_pill', '🗑️ Clear thread');
+        const clear_btn = el('button', 'sq_mention_pill', 'Clear thread');
         clear_btn.type = 'button';
         clear_btn.style.marginLeft = 'auto';
         clear_btn.addEventListener('click', async () => {
@@ -654,7 +606,7 @@
       }
 
       const row = el('div', 'sq_composer_row');
-      const send_btn = el('button', 'sq_btn primary', 'Send ⏎');
+      const send_btn = el('button', 'sq_btn primary', 'Send');
       send_btn.type = 'button';
       send_btn.dataset.action = 'send_squad_message';
       send_btn.addEventListener('click', () => {
@@ -678,7 +630,7 @@
       composer.append(mention_bar, row);
 
       stream.append(header, msg_list, composer);
-      paint_mascot();
+      render_status();
       msg_list.scrollTop = msg_list.scrollHeight;
     }
 
@@ -686,9 +638,6 @@
       const is_user = msg.sender_type === 'user';
       const wrap = el('div', 'sq_msg' + (is_user ? ' user' : ' bot'));
       wrap.dataset.message_id = msg.id;
-
-      const avatar = el('div', 'sq_msg_avatar', msg.sender_avatar || (is_user ? '👤' : '🤖'));
-      if (!is_user && msg.sender_color) avatar.style.borderColor = msg.sender_color;
 
       const body = el('div', 'sq_msg_body');
       const head = el('div', 'sq_msg_head');
@@ -705,12 +654,12 @@
         const status_cls = msg.status || 'done';
         const status_lbl =
           status_cls === 'working'
-            ? '● Working…'
+            ? 'Working…'
             : status_cls === 'waiting'
-            ? '⚠️ Waiting Approval'
+            ? 'Waiting for approval'
             : status_cls === 'ended'
             ? 'Exited'
-            : '✓ Ready';
+            : 'Ready';
         head.append(el('span', `sq_msg_status ${status_cls}`, status_lbl));
       }
 
@@ -726,8 +675,8 @@
             'div',
             'sq_approval_title',
             is_pending
-              ? '🛡️ Inline Permission Broker — Bot is asking for confirmation:'
-              : `✓ Decision recorded (${msg.approval.state})`
+              ? 'Bot is asking for confirmation'
+              : `Decision recorded (${msg.approval.state})`
           ),
           el('div', 'sq_approval_excerpt', msg.approval.prompt_excerpt || '')
         );
@@ -739,11 +688,11 @@
             btn.addEventListener('click', () => send_inline_decision(msg, decision));
             act.append(btn);
           };
-          add_decision_btn('✓ Approve (1)', 'approve_yes', 'approve');
-          add_decision_btn('⚡ Allow All (2)', 'approve_always', 'approve');
-          add_decision_btn('✓ Yes (y)', 'yes_y', 'approve');
-          add_decision_btn('✕ Deny (Esc)', 'deny', 'deny');
-          add_decision_btn('🛑 Ctrl+C', 'ctrlc', 'deny');
+          add_decision_btn('Approve (1)', 'approve_yes', 'approve');
+          add_decision_btn('Allow All (2)', 'approve_always', 'approve');
+          add_decision_btn('Yes (y)', 'yes_y', 'approve');
+          add_decision_btn('Deny (Esc)', 'deny', 'deny');
+          add_decision_btn('Ctrl+C', 'ctrlc', 'deny');
           card.append(act);
         }
         body.append(card);
@@ -752,7 +701,7 @@
       // Quick actions bar on bot replies (Open Live Computer, Quick Approve/Enter, Open in Terminal Grid)
       if (!is_user && msg.bot_id) {
         const footer = el('div', 'sq_msg_footer_actions');
-        const inspect_btn = el('button', 'sq_mini_btn', '🖥️ Inspect Computer & Screen');
+        const inspect_btn = el('button', 'sq_mini_btn', 'Inspect Computer & Screen');
         inspect_btn.type = 'button';
         inspect_btn.addEventListener('click', () => {
           inspected_bot_id = msg.bot_id;
@@ -763,14 +712,14 @@
         });
         footer.append(inspect_btn);
 
-        const enter_btn = el('button', 'sq_mini_btn', '⏎ Send Enter / 1');
+        const enter_btn = el('button', 'sq_mini_btn', 'Send Enter / 1');
         enter_btn.type = 'button';
         enter_btn.title = 'Send 1 + Enter to this bot if it is waiting on a prompt';
         enter_btn.addEventListener('click', () => send_inline_decision(msg, 'approve_yes'));
         footer.append(enter_btn);
 
         if (msg.terminal_id) {
-          const term_btn = el('button', 'sq_mini_btn', '🧩 Focus in Terminal Grid');
+          const term_btn = el('button', 'sq_mini_btn', 'Focus in Terminal Grid');
           term_btn.type = 'button';
           term_btn.addEventListener('click', () => {
             on_open_terminal_pane(current_workspace, msg.terminal_id);
@@ -780,7 +729,7 @@
         body.append(footer);
       }
 
-      wrap.append(avatar, body);
+      wrap.append(body);
       return wrap;
     }
 
@@ -806,7 +755,7 @@
         return;
       }
       sends_in_flight += 1;
-      paint_mascot();
+      render_status();
       try {
         await window.hub.squad.send_message({
           workspace_id: current_workspace.id,
@@ -817,7 +766,7 @@
         window.alert(`Could not send message: ${error.message}`);
       } finally {
         sends_in_flight = Math.max(0, sends_in_flight - 1);
-        paint_mascot();
+        render_status();
       }
     }
 
@@ -833,7 +782,7 @@
       // Bot switcher dropdown inside computer drawer
       const bot_picker = el('select', 'sq_select');
       for (const b of squad_state.bots) {
-        const opt = el('option', '', `${b.avatar} ${b.name} (@${b.handle}) — Computer`);
+        const opt = el('option', '', `${b.name} (@${b.handle})`);
         opt.value = b.id;
         if (b.id === bot.id) opt.selected = true;
         bot_picker.append(opt);
@@ -848,7 +797,7 @@
       const boot_btn = el(
         'button',
         'sq_btn primary',
-        live_screen_cache.alive ? '🔄 Restart computer' : '⚡ Boot computer'
+        live_screen_cache.alive ? 'Restart computer' : 'Boot computer'
       );
       boot_btn.type = 'button';
       boot_btn.dataset.action = 'boot_bot_computer';
@@ -873,9 +822,9 @@
       // Sub-tabs: Live Terminal Screen | Isolated Browser | Sandbox Info
       const tabs = el('div', 'sq_comp_tabs');
       const tab_defs = [
-        { id: 'screen', label: '🖥️ Live Screen & Takeover' },
-        { id: 'browser', label: '🌐 Browser Sandbox' },
-        { id: 'env', label: '🌳 Worktree & shell' },
+        { id: 'screen', label: 'Live Screen & Takeover' },
+        { id: 'browser', label: 'Browser Sandbox' },
+        { id: 'env', label: 'Worktree & shell' },
       ];
       for (const t of tab_defs) {
         const b = el('button', 'sq_comp_tab' + (computer_tab === t.id ? ' active' : ''), t.label);
@@ -893,11 +842,11 @@
       if (computer_tab === 'screen') {
         const status_bar = el('div', 'sq_nav_sub');
         status_bar.append(
-          el('span', 'sq_pill', live_screen_cache.alive ? `🟢 Running (${bot.agent_id})` : '⚪ Not booted yet'),
+          el('span', 'sq_pill', live_screen_cache.alive ? `Running (${bot.agent_id})` : 'Not booted yet'),
           el('span', 'sq_pill', SANDBOX_LABELS[bot.sandbox_mode] || bot.sandbox_mode)
         );
         if (live_screen_cache.worktree && live_screen_cache.worktree.branch) {
-          status_bar.append(el('span', 'sq_pill', `🌿 ${live_screen_cache.worktree.branch}`));
+          status_bar.append(el('span', 'sq_pill', live_screen_cache.worktree.branch));
         }
 
         const screen_pre = el(
@@ -905,7 +854,7 @@
           'sq_screen_box',
           live_screen_cache.alive
             ? live_screen_cache.text || '(Waiting for terminal output…)'
-            : `Click "⚡ Boot computer" or send a chat message to launch ${bot.name}.`
+            : `Click "Boot computer" or send a chat message to launch ${bot.name}.`
         );
         screen_pre.id = 'sq_live_screen_box';
 
@@ -918,11 +867,11 @@
           { label: '2 (Allow)', data: '2\r' },
           { label: 'y', data: 'y\r' },
           { label: 'n', data: 'n\r' },
-          { label: '⏎ Enter', data: '\r' },
+          { label: 'Enter', data: '\r' },
           { label: 'Esc', data: '\x1b' },
-          { label: '^C', data: '\x03' },
-          { label: '↑', data: '\x1b[A' },
-          { label: '↓', data: '\x1b[B' },
+          { label: 'Ctrl+C', data: '\x03' },
+          { label: 'Up', data: '\x1b[A' },
+          { label: 'Down', data: '\x1b[B' },
         ];
         for (const k of keys) {
           const kb = el('button', 'sq_mini_btn', k.label);
@@ -1003,7 +952,7 @@
           r.append(el('span', 'sq_env_key', k), el('span', 'sq_env_val', v || '—'));
           card.append(r);
         };
-        add_row('Bot Identity', `${bot.avatar} ${bot.name} (@${bot.handle})`);
+        add_row('Bot Identity', `${bot.name} (@${bot.handle})`);
         add_row('CLI Brain', `${bot.agent_id}${bot.model_id ? ` (${bot.model_id})` : ''}`);
         add_row('Configured Sandbox', SANDBOX_LABELS[bot.sandbox_mode] || bot.sandbox_mode);
         add_row('Live Status', live_screen_cache.alive ? `Running (${live_screen_cache.status})` : 'Stopped');
@@ -1019,7 +968,7 @@
         const caps = squad_state.capabilities || {};
         const add_cap = (name, ok) => {
           const r = el('div', 'sq_env_row');
-          r.append(el('span', 'sq_env_key', name), el('span', 'sq_env_val', ok ? '✅ Ready' : '⚪ Not detected'));
+          r.append(el('span', 'sq_env_key', name), el('span', 'sq_env_val', ok ? 'Ready' : 'Not detected'));
           cap_card.append(r);
         };
         add_cap('Git Worktree Isolation', caps.worktree);
@@ -1029,7 +978,7 @@
 
         body.append(card, cap_card);
         if (live_screen_cache.terminal_id) {
-          const open_grid_btn = el('button', 'sq_btn primary', '🧩 Open Full Xterm Pane in Terminal Grid');
+          const open_grid_btn = el('button', 'sq_btn primary', 'Open in Terminal Grid');
           open_grid_btn.type = 'button';
           open_grid_btn.addEventListener('click', () => {
             on_open_terminal_pane(current_workspace, live_screen_cache.terminal_id);
@@ -1056,7 +1005,7 @@
         if (screen_box && computer_tab === 'screen') {
           screen_box.textContent = live_screen_cache.alive
             ? live_screen_cache.text || '(Waiting for terminal output…)'
-            : `Click "⚡ Boot computer" or send a chat message to launch ${bot.name}.`;
+            : `Click "Boot computer" or send a chat message to launch ${bot.name}.`;
           screen_box.scrollTop = screen_box.scrollHeight;
         }
         if (prev_alive !== live_screen_cache.alive || prev_terminal !== live_screen_cache.terminal_id) {
@@ -1086,9 +1035,6 @@
 
       const handle_in = make_field('Handle (@mention)', el('input'));
       handle_in.value = existing_bot ? existing_bot.handle : 'nova';
-
-      const avatar_in = make_field('Avatar Emoji', el('input'));
-      avatar_in.value = existing_bot ? existing_bot.avatar : '🤖';
 
       const role_in = make_field('Role Title', el('input'));
       role_in.value = existing_bot ? existing_bot.role : 'Autonomous Specialist Bot';
@@ -1139,7 +1085,6 @@
             id: existing_bot ? existing_bot.id : undefined,
             name: name_in.value,
             handle: handle_in.value,
-            avatar: avatar_in.value,
             role: role_in.value,
             agent_id: agent_sel.value,
             sandbox_mode: sb_sel.value,
@@ -1189,7 +1134,7 @@
         cb.checked = true;
         cb.value = b.id;
         checks.push(cb);
-        row.append(cb, document.createTextNode(`${b.avatar} ${b.name} (@${b.handle})`));
+        row.append(cb, document.createTextNode(`${b.name} (@${b.handle})`));
         members_f.append(row);
       }
 
@@ -1226,7 +1171,7 @@
       const backdrop = el('div', 'sq_modal_backdrop');
       const modal = el('div', 'sq_modal');
       modal.append(
-        el('h3', 'sq_modal_title', '📋 Portable Team Playbooks (OpenMausBot Markdown)'),
+        el('h3', 'sq_modal_title', 'Portable Team Playbooks (OpenMausBot Markdown)'),
         el(
           'p',
           'sq_chat_desc',
