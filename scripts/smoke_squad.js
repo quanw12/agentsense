@@ -98,9 +98,35 @@ async function run(window) {
     window.squadDraftInput.value === 'Unsent draft' && window.squadDraftInput.selectionStart === 2 && window.squadDraftInput.selectionEnd === 4
   `));
 
+  await js(`Array.from(document.querySelectorAll('.sq_mention_pill')).find(button => button.textContent === 'Clear thread').click()`);
+  check('clearing history names the conversation and focuses Cancel', await js(`
+    document.querySelector('dialog[open] h3').textContent.includes(document.querySelector('.sq_chat_title').textContent) &&
+    document.activeElement === document.querySelector('dialog[open] button[value="cancel"]')
+  `));
+  await js(`document.querySelector('dialog[open] button[value="cancel"]').click()`);
+  await until(() => js('!document.querySelector(".sq_confirm_dialog")'), 'clear confirmation closed');
+  check('canceling clear keeps the history and unsent draft', await js(`
+    document.querySelector('.sq_msg_text').textContent === 'Streaming reply' && document.querySelector('.sq_input').value === 'Unsent draft'
+  `));
+
   // Select 1-on-1 DM with @builder and switch its CLI brain to PowerShell ('terminal') so we can run a deterministic command on any PC
   await js(`document.querySelector('.sq_nav_row[data-bot_id="bot-builder"]').click()`);
   await until(() => js('document.querySelector(".sq_chat_title").textContent.includes("Forge Builder")'), 'Forge Builder DM open');
+  await js(`(() => {
+    const button = text => Array.from(document.querySelectorAll('button')).find(element => element.textContent === text);
+    button('Edit bot').click();
+    button('Delete Bot').click();
+  })()`);
+  check('deleting a bot names the target and focuses Cancel', await js(`
+    document.querySelector('dialog[open] h3').textContent.includes('Forge Builder (@builder)') &&
+    document.activeElement === document.querySelector('dialog[open] button[value="cancel"]')
+  `));
+  await js(`document.querySelector('dialog[open] button[value="cancel"]').click()`);
+  await until(() => js('!document.querySelector(".sq_confirm_dialog")'), 'bot deletion confirmation closed');
+  check('canceling delete keeps the bot and its editor', await js(`
+    Boolean(document.querySelector('.sq_nav_row[data-bot_id="bot-builder"]') && document.querySelector('.sq_modal'))
+  `));
+  await js(`Array.from(document.querySelectorAll('.sq_modal button')).find(button => button.textContent === 'Cancel').click()`);
   await js(`const sel = document.querySelector('[data-action="switch_bot_cli"]');
     sel.value = 'terminal';
     sel.dispatchEvent(new Event('change'));`);
