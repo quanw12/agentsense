@@ -360,7 +360,20 @@
     }
 
     // ---- Render Left Rail ----
+    function thread_button(thread_id) {
+      const active = active_thread_id === thread_id;
+      const button = el('button', 'sq_nav_row' + (active ? ' active' : ''));
+      button.type = 'button';
+      button.dataset.thread_id = thread_id;
+      if (active) button.setAttribute('aria-current', 'true');
+      button.addEventListener('click', () => select_thread(thread_id));
+      return button;
+    }
+
     function render_rail() {
+      const focused = document.activeElement;
+      const focused_thread = rail.contains(focused) ? focused.dataset.thread_id : null;
+      const scroll_top = rail.querySelector('.sq_rail_scroll')?.scrollTop ?? 0;
       rail.replaceChildren();
       const header = el('div', 'sq_rail_header');
       const title_wrap = el('div', 'sq_rail_title_wrap');
@@ -382,25 +395,23 @@
       const add_chan_btn = el('button', 'sq_section_add', '+');
       add_chan_btn.type = 'button';
       add_chan_btn.title = 'Create multi-bot channel';
+      add_chan_btn.setAttribute('aria-label', 'Create channel');
       add_chan_btn.addEventListener('click', () => open_channel_modal());
       chan_head.append(add_chan_btn);
 
       const chan_list = el('ul', 'sq_nav_list');
       for (const chan of squad_state.channels) {
         const li = el('li', 'sq_nav_item');
-        const t_id = `chan:${chan.id}`;
-        const row = el('div', 'sq_nav_row' + (active_thread_id === t_id ? ' active' : ''));
-        row.dataset.thread_id = t_id;
-        const meta = el('div', 'sq_nav_meta');
-        const name_line = el('div', 'sq_nav_name_line');
+        const row = thread_button(`chan:${chan.id}`);
+        const meta = el('span', 'sq_nav_meta');
+        const name_line = el('span', 'sq_nav_name_line');
         name_line.append(
           el('span', 'sq_nav_name', `#${chan.name}`),
           el('span', 'sq_nav_handle', `${chan.bot_ids.length} bots`)
         );
-        const sub = el('div', 'sq_nav_sub', chan.description);
+        const sub = el('span', 'sq_nav_sub', chan.description);
         meta.append(name_line, sub);
         row.append(meta);
-        row.addEventListener('click', () => select_thread(t_id));
         li.append(row);
         chan_list.append(li);
       }
@@ -411,28 +422,27 @@
       const add_bot_btn = el('button', 'sq_section_add', '+');
       add_bot_btn.type = 'button';
       add_bot_btn.title = 'Add a new AI Bot to the squad';
+      add_bot_btn.setAttribute('aria-label', 'Add bot');
       add_bot_btn.addEventListener('click', () => open_bot_modal(null));
       bot_head.append(add_bot_btn);
 
       const bot_list = el('ul', 'sq_nav_list');
       for (const bot of squad_state.bots) {
         const li = el('li', 'sq_nav_item');
-        const t_id = `dm:${bot.id}`;
         const comp = squad_state.bot_computers[bot.id] || null;
         const status_state = comp ? comp.status : 'idle';
         const agent_meta = find_agent_meta(bot.agent_id);
 
-        const row = el('div', 'sq_nav_row' + (active_thread_id === t_id ? ' active' : ''));
-        row.dataset.thread_id = t_id;
+        const row = thread_button(`dm:${bot.id}`);
         row.dataset.bot_id = bot.id;
 
-        const meta = el('div', 'sq_nav_meta');
-        const name_line = el('div', 'sq_nav_name_line');
+        const meta = el('span', 'sq_nav_meta');
+        const name_line = el('span', 'sq_nav_name_line');
         name_line.append(
           el('span', 'sq_nav_name', bot.name),
           el('span', 'sq_nav_handle', `@${bot.handle}`)
         );
-        const sub = el('div', 'sq_nav_sub sq_bot_meta');
+        const sub = el('span', 'sq_nav_sub sq_bot_meta');
         const brain_label = bot.model_id ? `${agent_meta.label} · ${bot.model_id}` : agent_meta.label;
         sub.append(
           el('span', 'sq_pill', brain_label),
@@ -441,13 +451,19 @@
         );
         meta.append(name_line, sub);
         row.append(meta);
-        row.addEventListener('click', () => select_thread(t_id));
         li.append(row);
         bot_list.append(li);
       }
 
       scroll.append(chan_head, chan_list, bot_head, bot_list);
       rail.append(header, scroll);
+      scroll.scrollTop = scroll_top;
+      if (focused_thread) {
+        const rows = Array.from(rail.querySelectorAll('.sq_nav_row'));
+        const replacement = rows.find((row) => row.dataset.thread_id === focused_thread);
+        const target = replacement || rows.find((row) => row.classList.contains('active')) || rows[0] || playbook_btn;
+        target.focus({ preventScroll: Boolean(replacement) });
+      }
     }
 
     // ---- Render Center Chat ----

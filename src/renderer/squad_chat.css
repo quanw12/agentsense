@@ -134,11 +134,15 @@
 .sq_nav_row {
   display: flex;
   align-items: center;
+  width: 100%;
   padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
+  font: inherit;
+  text-align: start;
   color: var(--text);
   border: 1px solid transparent;
+  background: transparent;
 }
 
 .sq_nav_row:hover {
@@ -148,6 +152,11 @@
 .sq_nav_row.active {
   background: var(--panel_raised);
   border-color: var(--border_strong);
+}
+
+.sq_nav_row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .sq_nav_meta {
