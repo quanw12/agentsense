@@ -110,8 +110,13 @@ async function run(window) {
   `));
 
   // Select 1-on-1 DM with @builder and switch its CLI brain to PowerShell ('terminal') so we can run a deterministic command on any PC
-  await js(`document.querySelector('.sq_nav_row[data-bot_id="bot-builder"]').click()`);
+  await js(`document.querySelector('.sq_nav_row[data-bot_id="bot-builder"]').focus()`);
+  contents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+  contents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
   await until(() => js('document.querySelector(".sq_chat_title").textContent.includes("Forge Builder")'), 'Forge Builder DM open');
+  check('Enter opens the focused bot and the selected button keeps focus', await js(`
+    document.activeElement.matches('button.sq_nav_row[data-bot_id="bot-builder"][aria-current="true"]')
+  `));
   await js(`(() => {
     const button = text => Array.from(document.querySelectorAll('button')).find(element => element.textContent === text);
     button('Edit bot').click();
