@@ -125,6 +125,38 @@
     return node;
   }
 
+  function confirm_squad_delete(title, description, label) {
+    if (document.querySelector('.sq_confirm_dialog')) return Promise.resolve(false);
+    const dialog = el('dialog', 'sq_confirm_dialog');
+    dialog.setAttribute('aria-labelledby', 'sq_confirm_title');
+    dialog.setAttribute('aria-describedby', 'sq_confirm_description');
+    const heading = el('h3', 'sq_modal_title', title);
+    heading.id = 'sq_confirm_title';
+    const detail = el('p', 'sq_confirm_description', description);
+    detail.id = 'sq_confirm_description';
+
+    const actions = el('form', 'sq_modal_actions');
+    actions.method = 'dialog';
+    const cancel = el('button', 'sq_btn', 'Cancel');
+    cancel.type = 'submit';
+    cancel.value = 'cancel';
+    cancel.autofocus = true;
+    const confirm = el('button', 'sq_btn danger', label);
+    confirm.type = 'submit';
+    confirm.value = 'confirm';
+    actions.append(cancel, confirm);
+    dialog.append(heading, detail, actions);
+
+    return new Promise((resolve) => {
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        resolve(dialog.returnValue === 'confirm');
+      }, { once: true });
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+
   function catalog_list() {
     return Array.isArray(window.AGENT_CATALOG) ? window.AGENT_CATALOG : [];
   }
@@ -155,6 +187,7 @@
     let state_request = 0;
     let pending_history = null;
     let clear_thread_button = null;
+    const clearing_threads = new Set();
     let computer_drawer_open = true;
     let inspected_bot_id = null;
     let computer_tab = 'screen'; // 'screen' | 'browser' | 'env'
@@ -593,9 +626,32 @@
       clear_btn.type = 'button';
       clear_btn.style.marginLeft = 'auto';
       clear_btn.addEventListener('click', async () => {
-        if (!current_workspace || composer_key !== chat_key()) return;
-        await window.hub.squad.clear_messages(current_workspace.id, active_thread_id);
-        if (composer_key === chat_key()) await load_thread_messages();
+        if (!current_workspace || composer_key !== chat_key() || clearing_threads.has(composer_key)) return;
+        const workspace_id = current_workspace.id;
+        const thread_id = active_thread_id;
+        const name = chan ? `#${chan.name}` : target_bot ? `${target_bot.name} (@${target_bot.handle})` : 'this conversation';
+        const confirmed = await confirm_squad_delete(
+          `Clear history for ${name}?`,
+          'All messages in this conversation will be permanently deleted.',
+          'Clear history'
+        );
+        if (!confirmed || composer_key !== chat_key()) return;
+
+        clearing_threads.add(composer_key);
+        clear_thread_button.disabled = true;
+        try {
+          await window.hub.squad.clear_messages(workspace_id, thread_id);
+          if (composer_key === chat_key()) {
+            messages = [];
+            render_messages();
+            await load_thread_messages();
+          }
+        } catch (error) {
+          window.alert(`Could not clear the conversation. ${error.message}`);
+        } finally {
+          clearing_threads.delete(composer_key);
+          if (composer_key === chat_key()) clear_thread_button.disabled = false;
+        }
       });
       clear_thread_button = clear_btn;
       mention_bar.append(clear_btn);
@@ -684,6 +740,7 @@
       }
 
       clear_thread_button.hidden = !current_workspace || messages.length === 0;
+      clear_thread_button.disabled = clearing_threads.has(chat_key());
       render_status();
       msg_list.scrollTop = follow ? msg_list.scrollHeight : scroll_top;
     }
@@ -1121,9 +1178,28 @@
         del_btn.type = 'button';
         del_btn.style.marginRight = 'auto';
         del_btn.addEventListener('click', async () => {
-          await window.hub.squad.remove_bot(existing_bot.id, current_workspace ? current_workspace.id : null);
-          backdrop.remove();
-          await load_state_and_messages();
+          const workspace_id = current_workspace?.id ?? null;
+          const confirmed = await confirm_squad_delete(
+            `Delete ${existing_bot.name} (@${existing_bot.handle})?`,
+            'This removes the bot from the roster and all channels.',
+            'Delete bot'
+          );
+          if (!confirmed || !backdrop.isConnected) return;
+
+          del_btn.disabled = true;
+          save_btn.disabled = true;
+          cancel_btn.disabled = true;
+          try {
+            await window.hub.squad.remove_bot(existing_bot.id, workspace_id);
+            backdrop.remove();
+            await load_state_and_messages();
+          } catch (error) {
+            window.alert(`Could not delete the bot. ${error.message}`);
+          } finally {
+            del_btn.disabled = false;
+            save_btn.disabled = false;
+            cancel_btn.disabled = false;
+          }
         });
         actions.append(del_btn);
       }

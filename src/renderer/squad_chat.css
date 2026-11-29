@@ -374,6 +374,12 @@
   color: var(--danger_text);
 }
 
+.sq_btn:disabled,
+.sq_mention_pill:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 /* ---- Messages Stream ---- */
 .sq_messages {
   flex: 1 1 auto;
@@ -875,6 +881,32 @@
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+.sq_confirm_dialog {
+  width: 400px;
+  max-width: calc(100% - 32px);
+  padding: 16px 18px;
+  border: 1px solid var(--border_strong);
+  border-radius: 10px;
+  background: var(--panel_raised);
+  color: var(--text);
+}
+
+.sq_confirm_dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.sq_confirm_dialog .danger {
+  border-color: var(--danger_line);
+  color: var(--danger_text);
+}
+
+.sq_confirm_description {
+  margin: 8px 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .sq_field {
