@@ -440,7 +440,7 @@ function register_squad_ipc() {
           agent_id: bot.agent_id,
           model_id: bot.model_id,
           sandbox_mode: bot.sandbox_mode,
-          text: `⚠️ Could not start ${bot.name}'s computer: ${error.message}`,
+          text: `Could not start ${bot.name}'s computer: ${error.message}`,
           status: 'ended',
         });
         broadcast('squad:message_added', { workspace_id, thread_id, message: err_msg });
@@ -453,8 +453,8 @@ function register_squad_ipc() {
         ? [computer.fallback_note, computer.model_note, computer.limit_note].filter(Boolean)
         : [];
       const initial_text = startup_notes.length
-        ? `ℹ️ ${startup_notes.join(' ')}\n\n⏳ Sending prompt to ${bot.name}…`
-        : `⏳ ${bot.name} is working (${computer.sandbox_label || bot.sandbox_mode})…`;
+        ? `${startup_notes.join(' ')}\n\nSending prompt to ${bot.name}…`
+        : `${bot.name} is working (${computer.sandbox_label || bot.sandbox_mode})…`;
 
       const bot_msg = squad_store.append_message(workspace_id, thread_id, {
         sender_type: 'bot',
@@ -499,7 +499,7 @@ function register_squad_ipc() {
 
       await write_prompt_to_terminal(terminal_id, effective_prompt).catch((err) => {
         squad_store.update_message(workspace_id, thread_id, bot_msg.id, {
-          text: `⚠️ Failed to write to terminal: ${err.message}`,
+          text: `Failed to write to terminal: ${err.message}`,
           status: 'ended',
         });
       });

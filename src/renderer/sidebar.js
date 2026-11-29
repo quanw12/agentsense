@@ -168,11 +168,11 @@
     const hint = create_element('p', 'sidebar_empty', EMPTY_HINT);
     hint.hidden = true;
     const mode_switcher = create_element('div', 'sidebar_mode_switcher');
-    const grid_mode_btn = create_element('button', 'sidebar_mode_btn active', '🧩 Grid');
+    const grid_mode_btn = create_element('button', 'sidebar_mode_btn active', 'Grid');
     grid_mode_btn.type = 'button';
     grid_mode_btn.dataset.mode = 'grid';
     grid_mode_btn.title = 'Terminal Grid mode';
-    const squad_mode_btn = create_element('button', 'sidebar_mode_btn', '💬 Squad');
+    const squad_mode_btn = create_element('button', 'sidebar_mode_btn', 'Squad');
     squad_mode_btn.type = 'button';
     squad_mode_btn.dataset.mode = 'squad';
     squad_mode_btn.title = 'OpenMausBot-style AI Bot Squad Chat & Sandbox VMs';

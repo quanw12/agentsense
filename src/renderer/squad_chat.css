@@ -134,7 +134,6 @@
 .sq_nav_row {
   display: flex;
   align-items: center;
-  gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
@@ -149,53 +148,6 @@
 .sq_nav_row.active {
   background: var(--panel_raised);
   border-color: var(--border_strong);
-}
-
-.sq_chan_hash {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--muted);
-  width: 18px;
-  text-align: center;
-  flex: 0 0 auto;
-}
-
-.sq_bot_avatar {
-  position: relative;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--panel_raised);
-  border: 1px solid var(--border_strong);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  flex: 0 0 auto;
-}
-
-.sq_bot_status_dot {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--exited);
-  border: 1.5px solid var(--sidebar_bg);
-}
-
-.sq_bot_status_dot.running,
-.sq_bot_status_dot.done {
-  background: var(--running);
-}
-
-.sq_bot_status_dot.working {
-  background: var(--accent);
-}
-
-.sq_bot_status_dot.waiting {
-  background: var(--warning);
 }
 
 .sq_nav_meta {
@@ -242,6 +194,10 @@
   text-overflow: ellipsis;
 }
 
+.sq_bot_meta {
+  flex-wrap: wrap;
+}
+
 .sq_pill {
   display: inline-flex;
   align-items: center;
@@ -272,124 +228,26 @@
   min-height: 0;
 }
 
-/* The squad bot stays mounted. Streaming a reply replaces the chat column, not this bar. */
-.sq_mascot_bar {
+/* Keep the live status region mounted while the chat stream refreshes. */
+.sq_status_bar {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 52px;
-  padding: 0 14px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
-.sq_mascot {
-  width: 48px;
-  height: 40px;
-  flex: 0 0 auto;
-}
-
-.sq_mascot_svg {
-  display: block;
-  width: 48px;
-  height: 40px;
-  overflow: visible;
-}
-
-.sq_antenna {
-  stroke: var(--muted);
-  stroke-width: 1.4;
-}
-
-.sq_antenna_dot { fill: var(--muted); }
-.sq_mascot[data-state="working"] .sq_antenna_dot { fill: var(--accent); }
-.sq_mascot[data-state="waiting"] .sq_antenna_dot { fill: var(--warning); }
-
-.sq_shell {
-  fill: var(--panel_raised);
-  stroke: var(--border_strong);
-  stroke-width: 1;
-}
-
-.sq_eye { fill: var(--text); }
-.sq_pupil { fill: var(--bg); }
-.sq_screen { fill: var(--accent); }
-.sq_arm_shape,
-.sq_feet { fill: var(--muted); }
-
-.sq_arm_left,
-.sq_arm_right { transform-box: view-box; }
-.sq_arm_left { transform-origin: 17px 31px; }
-.sq_arm_right { transform-origin: 47px 31px; }
-.sq_eyes { transform-origin: 32px 17px; transform-box: fill-box; }
-
-.sq_mascot[data-state="idle"] .sq_bob {
-  animation: sq_bob 3.2s ease-in-out infinite;
-}
-
-.sq_mascot[data-state="working"] .sq_arm_left,
-.sq_mascot[data-state="working"] .sq_arm_right {
-  animation: sq_type 0.28s ease-in-out infinite alternate;
-}
-
-.sq_mascot[data-state="working"] .sq_antenna_dot {
-  animation: sq_pulse 0.8s ease-in-out infinite;
-}
-
-.sq_mascot .sq_eyes {
-  animation: sq_blink 4.8s step-end infinite;
-}
-
-.sq_mascot[data-state="waiting"] .sq_eyes {
-  animation: none;
-  transform: translateY(-0.6px);
-}
-
-.sq_mascot_copy {
-  min-width: 0;
-}
-
-.sq_mascot_title {
+.sq_status_title {
   font-size: 12px;
   font-weight: 650;
 }
 
-.sq_mascot_detail {
+.sq_status_detail {
   color: var(--muted);
   font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-@keyframes sq_bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(1.4px); }
-}
-
-@keyframes sq_type {
-  from { transform: rotate(10deg); }
-  to { transform: rotate(-16deg); }
-}
-
-@keyframes sq_pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-@keyframes sq_blink {
-  0%, 92%, 100% { transform: scaleY(1); }
-  94%, 97% { transform: scaleY(0.12); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sq_mascot .sq_bob,
-  .sq_mascot .sq_arm,
-  .sq_mascot .sq_antenna_dot,
-  .sq_mascot .sq_eyes {
-    animation: none;
-  }
 }
 
 .sq_chat_header {
@@ -408,7 +266,6 @@
 .sq_chat_header_left {
   display: flex;
   align-items: center;
-  gap: 9px;
   min-width: 0;
   flex: 1 1 200px;
 }
@@ -577,27 +434,12 @@
 /* ---- Message Card ---- */
 .sq_msg {
   display: flex;
-  gap: 10px;
   align-items: flex-start;
   max-width: 880px;
 }
 
 .sq_msg.user {
   align-self: flex-end;
-  flex-direction: row-reverse;
-}
-
-.sq_msg_avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--panel_raised);
-  border: 1px solid var(--border_strong);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  flex: 0 0 auto;
 }
 
 .sq_msg_body {
