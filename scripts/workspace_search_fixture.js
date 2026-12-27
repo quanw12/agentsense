@@ -160,6 +160,33 @@ window.run_workspace_search_checks = async function () {
   deferred['slow.txt'].resolve(file_data('stale file'));
   await delay(50);
   check('late disk success cannot replace restored unsaved text', view.querySelector('.tf-editor')?.value === edited && view.querySelector('.tf-file-tab-active').textContent.startsWith('note.txt'));
+  // Main-process disk writes can become observable before an IPC response.
+  // Keep Discard while recovery is in flight, then remove it on acknowledgement.
+  const save_status = () => view.querySelector('.tf-save')?.textContent;
+  const has_discard = () => Boolean(view.querySelector('.tf-discard'));
+  await until(() => save_status() === 'saved', 'previous fixture edit saved');
+  window.hub.files.write = async () => { throw new Error('EPERM: fixture file is read-only'); };
+  type(view.querySelector('.tf-editor'), 'blocked edit');
+  await until(() => save_status() === 'error' && has_discard(), 'save failure offers recovery');
+  check('an actual save error preserves unsaved text and offers Discard',
+    view.querySelector('.tf-editor')?.value === 'blocked edit');
+  let disk_snapshot;
+  let acknowledge;
+  window.hub.files.write = async (_root, _path, snapshot) => {
+    disk_snapshot = snapshot; // bytes on disk, response not returned yet
+    return new Promise(resolve => {
+      acknowledge = () => resolve({ ok: true, mtime: 3, size: snapshot.length });
+    });
+  };
+  type(view.querySelector('.tf-editor'), 'saved after unlock');
+  await until(() => acknowledge, 'second write reached disk but IPC is pending');
+  check('disk write alone does not imply renderer acknowledgement',
+    disk_snapshot === 'saved after unlock' && save_status() === 'saving' && has_discard());
+  acknowledge();
+  await until(() => save_status() === 'saved', 'renderer acknowledged save');
+  check('successful retry removes Discard after the IPC response',
+    !has_discard() && view.querySelector('.tf-editor')?.value === 'saved after unlock');
+
   // File explorer changes context with the active worktree. A slow response
   // from the former root must not put clickable rows under the new root label.
   const explorer_host = document.createElement('div');

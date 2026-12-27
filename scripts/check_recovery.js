@@ -180,7 +180,10 @@ async function run(win) {
 
   fs.chmodSync(file('locked.txt'), 0o666);
   await edit('saved after unlock\n');
-  await until(() => fs.readFileSync(file('locked.txt'), 'utf8') === 'saved after unlock\n', 'retry saves');
+  // Seeing bytes on disk can precede stat()/IPC completion. Wait for the
+  // renderer's own saved state before asserting the recovery action disappeared.
+  await until(async () => fs.readFileSync(file('locked.txt'), 'utf8') === 'saved after unlock\n' &&
+    await status() === 'saved', 'retry save acknowledged by the editor');
   check('saving again after the problem is fixed removes Discard', !await has_discard() && await status() === 'saved');
   fs.chmodSync(file('locked.txt'), 0o444);
   await edit('blocked again\n');
