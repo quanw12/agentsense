@@ -27,6 +27,7 @@
 
     let disposed = false;
     let root_path = workspace.path;
+    let tree_revision = 0;
     let watched_root = null;
     let root_label = workspace.name || 'Workspace';
     let unsubscribe_watch = () => {};
@@ -94,21 +95,25 @@
     // Reloads the root list and throws the whole tree away (refresh and first load).
     async function load_root_rebuild() {
       if (disposed) return;
+      const revision = ++tree_revision;
+      const requested = root_path;
+      const current = () => !disposed && revision === tree_revision && requested === root_path;
+      tree.textContent = 'Loading…'; // never leave a previous root's rows clickable
       branch_children.clear();
       for (const key of Object.keys(children_open)) delete children_open[key];
       let entries;
       try {
         entries = await list_dir('');
       } catch (error) {
-        if (disposed) return;
+        if (!current()) return;
         tree.textContent = '';
         const note = document.createElement('div');
         note.className = 'fp-empty';
-        note.textContent = `Could not read ${workspace.path}: ${error_text(error)}`;
+        note.textContent = `Could not read ${requested}: ${error_text(error)}`;
         tree.append(note);
         return;
       }
-      if (disposed) return;
+      if (!current()) return;
       const wrapper = render_children('', normalize_list(entries));
       branch_children.set('', wrapper);
       tree.textContent = '';
@@ -349,15 +354,17 @@
         apply_children_from_cache(rel_path, row);
         return;
       }
+      const revision = tree_revision;
+      const current = () => !disposed && revision === tree_revision && row.isConnected;
       let entries;
       try {
         entries = await list_dir(rel_path);
       } catch (error) {
-        if (disposed) return;
+        if (!current()) return;
         on_error(`Could not read folder: ${error_text(error)}`);
         return;
       }
-      if (disposed) return;
+      if (!current()) return;
       children_open[rel_path] = true;
       row.classList.add('fp-open');
       row.setAttribute('aria-expanded', 'true');
@@ -370,9 +377,10 @@
       row.classList.add('fp-open');
       const caret = row.querySelector('.fp-caret');
       if (caret) caret.textContent = '▾';
+      const revision = tree_revision;
       list_dir(rel_path)
         .then((entries) => {
-          if (disposed) return;
+          if (disposed || revision !== tree_revision || !row.isConnected) return;
           apply_children(rel_path, normalize_list(entries));
         })
         .catch(() => {});
@@ -384,6 +392,9 @@
 
     async function refresh_preserve() {
       if (disposed) return;
+      const revision = ++tree_revision;
+      const requested = root_path;
+      const current = () => !disposed && revision === tree_revision && requested === root_path;
       const open_rels = Object.keys(children_open).sort((a, b) => a.split('/').length - b.split('/').length);
       const scroll = tree.scrollTop;
       const selected = selected_path;
@@ -391,15 +402,15 @@
       try {
         entries = await list_dir('');
       } catch (error) {
-        if (disposed) return;
+        if (!current()) return;
         tree.textContent = '';
         const note = document.createElement('div');
         note.className = 'fp-empty';
-        note.textContent = `Could not read ${root_path}: ${error_text(error)}`;
+        note.textContent = `Could not read ${requested}: ${error_text(error)}`;
         tree.append(note);
         return;
       }
-      if (disposed) return;
+      if (!current()) return;
       branch_children.clear();
       const present = new Set(entries.map((entry) => entry.rel || entry.name));
       const wrapper = render_children('', normalize_list(entries));
@@ -415,7 +426,7 @@
         }
         try {
           const nested = await list_dir(rel);
-          if (disposed) return;
+          if (!current()) return;
           children_open[rel] = true;
           row.classList.add('fp-open');
           row.setAttribute('aria-expanded', 'true');
@@ -424,6 +435,7 @@
           apply_children(rel, normalize_list(nested));
           for (const item of nested) present.add(item.rel);
         } catch (error) {
+          if (!current()) return;
           delete children_open[rel];
         }
       }

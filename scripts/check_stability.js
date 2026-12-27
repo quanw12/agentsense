@@ -316,6 +316,34 @@ providers.set_file_for_tests(null);
   const too_short = await files.search_text(root, 'a');
   check('content search ignores a one-character query', too_short.results.length === 0);
 
+  const search_root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsense-search-'));
+  try {
+    fs.mkdirSync(path.join(search_root, 'app'));
+    fs.writeFileSync(path.join(search_root, 'app', 'page.tsx'), 'const page = "APP_ROUTER_MATCH";');
+    fs.writeFileSync(path.join(search_root, 'app', '..notes.txt'), 'ordinary dot-prefixed name');
+    fs.writeFileSync(path.join(search_root, 'match.js'), 'root');
+    fs.mkdirSync(path.join(search_root, 'nested'));
+    fs.writeFileSync(path.join(search_root, 'nested', 'amatch.js'), 'partial');
+    for (let i = 0; i < 205; i++) fs.writeFileSync(path.join(search_root, 'nested', `match-${i}.js`), 'match fixture');
+    fs.symlinkSync(path.join(search_root, 'app'), path.join(search_root, 'alias'), 'junction');
+    const names = await files.search_files(search_root, 'match');
+    check('name search is capped and prioritizes a shallow filename', names.results.length === 200 && names.truncated && names.results[0].rel === 'match.js');
+    const exact = await files.search_files(search_root, 'match.js');
+    check('exact filename outranks a partial filename', exact.results[0].rel === 'match.js');
+    const paths = await files.search_files(search_root, 'app\\page');
+    check('name search accepts Windows path separators', paths.results.some(row => row.rel === 'app/page.tsx'));
+    const alias_result = await files.search_files(search_root, 'alias');
+    check('name search does not list a junction as a file', alias_result.results.length === 0);
+    const dot = await files.search_files(search_root, '..notes');
+    check('inside dot-prefixed names are allowed without allowing parent traversal',
+      dot.results[0]?.rel === 'app/..notes.txt' && resolve_inside(search_root, '../outside') === null);
+    const app_hits = await files.search_text(search_root, 'APP_ROUTER_MATCH');
+    check('ordinary source app directory is searchable', app_hits.results.length === 1 && app_hits.results[0].rel === 'app/page.tsx');
+    fs.writeFileSync(path.join(search_root, 'long.txt'), 'x'.repeat(300) + 'LONG_LINE_NEEDLE' + 'y'.repeat(300));
+    const long = await files.search_text(search_root, 'LONG_LINE_NEEDLE');
+    check('long-line preview includes the actual match', long.results[0]?.text.includes('LONG_LINE_NEEDLE'));
+  } finally { fs.rmSync(search_root, { recursive: true, force: true }); }
+
   console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nStability checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((error) => {
