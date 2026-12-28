@@ -6,7 +6,7 @@ const path = require('path');
 function is_inside(root_real, target_real) {
   const rel = path.relative(root_real, target_real);
   if (rel === '') return true;
-  return !rel.startsWith('..') && !path.isAbsolute(rel);
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
 // Real path of target. Missing tail segments stay lexical, joined onto the nearest existing real parent.
@@ -42,7 +42,7 @@ function resolve_inside(root, value) {
       ? path.resolve(value)
       : path.resolve(root_abs, value);
   const lexical_rel = path.relative(root_abs, lexical);
-  if (lexical_rel.startsWith('..') || path.isAbsolute(lexical_rel)) return null;
+  if (lexical_rel === '..' || lexical_rel.startsWith('..' + path.sep) || path.isAbsolute(lexical_rel)) return null;
   let target_real = null;
   try {
     target_real = existing_realpath(lexical);

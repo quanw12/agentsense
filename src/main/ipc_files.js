@@ -15,6 +15,7 @@ const EDIT_MAX_BYTES = TEXT_MAX_BYTES * 8;
 const COPY_MAX_NAME = 180;
 const COPY_BATCH_MAX = 200;
 const SEARCH_MAX = 200;
+const NAME_SEARCH_SCAN_MAX = 12000;
 const TEXT_SEARCH_MAX = 80;
 const TEXT_SEARCH_SCAN_MAX = 4000;
 const TEXT_SEARCH_FILE_BYTES = 256 * 1024;
@@ -33,7 +34,7 @@ const OFFICE_EXTS = new Set([
   '.doc', '.dot', '.rtf', '.odt', '.xls', '.xlsx', '.xlsm', '.ods', '.ppt', '.pptx', '.odp', '.pages', '.numbers', '.key',
 ]);
 const SKIP_DIR = new Set(['node_modules', '.git']);
-const SKIP_SEARCH_DIR = new Set(['dist', 'app', 'app.staging', 'app.previous', '.claude', 'coverage']);
+const SKIP_SEARCH_DIR = new Set(['dist', 'app.staging', 'app.previous', '.claude', 'coverage']);
 const BINARY_EXT = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.avif', '.pdf',
   '.mp4', '.webm', '.mov', '.m4v', '.ogv', '.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac',
@@ -402,26 +403,40 @@ async function write_text(root_path, rel, content, expected_mtime, loaded_bytes)
 
 async function search_files(root_path, query) {
   const root_info = require_root(root_path);
-  const needle = String(query || '').trim().toLowerCase();
+  const needle = String(query || '').trim().toLowerCase().replace(/\\/g, '/');
   const found = [];
-  async function walk(dir, rel) {
-    if (found.length >= SEARCH_MAX) return;
-    let entries = [];
-    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (error) { return; }
+  const pending = [root_info.path];
+  let scanned = 0;
+  let truncated = false;
+  // Shallow files first, so a project with a generated subtree does not hide its
+  // own top-level files. Keep the best matches from the bounded scan.
+  outer: for (let i = 0; i < pending.length; i += 1) {
+    let entries;
+    try { entries = await fs.promises.readdir(pending[i], { withFileTypes: true }); } catch (error) { continue; }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (found.length >= SEARCH_MAX) return;
-      if (heavy_dir(entry.name)) continue;
-      const child_rel = rel ? `${rel}/${entry.name}` : entry.name;
-      const child = resolve_inside(root_info.path, path.join(dir, entry.name));
-      if (!child) continue;
-      if (entry.isDirectory()) await walk(child.path, child.rel);
-      else if (!needle || entry.name.toLowerCase().includes(needle) || child.rel.toLowerCase().includes(needle)) {
-        found.push({ name: entry.name, rel: child.rel });
+      if (++scanned > NAME_SEARCH_SCAN_MAX) { truncated = true; break outer; }
+      if (heavy_dir(entry.name) || (!entry.isDirectory() && !entry.isFile())) continue;
+      const child_path = path.join(pending[i], entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.endsWith('.worktrees')) continue;
+        const child = resolve_inside(root_info.path, child_path);
+        if (child) pending.push(child.path);
+        continue;
       }
+      const lower_name = entry.name.toLowerCase();
+      const relative = path.relative(root_info.path, child_path).split(path.sep).join('/');
+      const lower_path = relative.toLowerCase();
+      if (needle && !lower_path.includes(needle)) continue;
+      const child = resolve_inside(root_info.path, child_path);
+      if (!child) continue;
+      const rank = !needle || lower_name === needle ? 0 : lower_name.startsWith(needle) ? 1 : lower_name.includes(needle) ? 2 : 3;
+      found.push({ name: entry.name, rel: child.rel, rank });
+      if (!needle && found.length > SEARCH_MAX) { truncated = true; break outer; }
     }
   }
-  await walk(root_info.path, '');
-  return { results: found, truncated: found.length >= SEARCH_MAX };
+  found.sort((a, b) => a.rank - b.rank || a.rel.split('/').length - b.rel.split('/').length || a.rel.localeCompare(b.rel));
+  return { results: found.slice(0, SEARCH_MAX).map(({ name, rel }) => ({ name, rel })), truncated: truncated || found.length > SEARCH_MAX };
 }
 
 // One matching line per file. Skips dependency, build, and binary files. Stops after a scan cap.
@@ -439,6 +454,7 @@ async function search_text(root_path, query) {
     try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (error) { return; }
     for (const entry of entries) {
       if (truncated || found.length >= TEXT_SEARCH_MAX) return;
+      if (!entry.isDirectory() && !entry.isFile()) continue;
       if (scanned >= TEXT_SEARCH_SCAN_MAX) {
         truncated = true;
         return;
@@ -446,7 +462,8 @@ async function search_text(root_path, query) {
       const child = resolve_inside(root_info.path, path.join(dir, entry.name));
       if (!child) continue;
       if (entry.isDirectory()) {
-        if (skip_search_dir(entry.name)) continue;
+        if (skip_search_dir(entry.name) || (entry.name === 'app' &&
+            fs.existsSync(path.join(child.path, 'AgentSense.exe')) && fs.existsSync(path.join(child.path, 'BUILD.json')))) continue;
         await walk(child.path, child.rel);
         continue;
       }
@@ -460,12 +477,16 @@ async function search_text(root_path, query) {
       if (!buffer || buffer.includes(0)) continue;
       const lines = buffer.toString('utf8').split('\n');
       for (let i = 0; i < lines.length; i += 1) {
-        if (!lines[i].toLowerCase().includes(needle)) continue;
+        const match = lines[i].toLowerCase().indexOf(needle);
+        if (match === -1) continue;
+        const line = lines[i].replace(/\r$/, '');
+        const start = Math.max(0, match - 55);
+        const end = Math.min(line.length, start + 180);
         found.push({
           name: entry.name,
           rel: child.rel,
           line: i + 1,
-          text: lines[i].replace(/\r$/, '').trim().slice(0, 180),
+          text: (start ? '…' : '') + line.slice(start, end).trim() + (end < line.length ? '…' : ''),
         });
         if (found.length >= TEXT_SEARCH_MAX) truncated = true;
         break;

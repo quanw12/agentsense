@@ -778,7 +778,10 @@
   function show_workspace_in_grid(grid, workspace) {
     if (!workspace) {
       grid.active_view = null;
-      for (const view of grid.views.values()) view.root.classList.remove('tg-view-active');
+      for (const view of grid.views.values()) {
+        view.root.classList.remove('tg-view-active');
+        if (window.close_workspace_search) window.close_workspace_search(view.root);
+      }
       grid.dom.empty.hidden = false;
       set_toolbar_enabled(grid, false);
       update_note(grid);
@@ -788,6 +791,7 @@
     const view = ensure_view(grid, workspace);
     for (const other of grid.views.values()) {
       other.root.classList.toggle('tg-view-active', other === view);
+      if (other !== view && window.close_workspace_search) window.close_workspace_search(other.root);
     }
     grid.active_view = view;
     grid.dom.root.style.setProperty('--files-width', `${view.files_width}px`);
@@ -1528,7 +1532,7 @@
 
   // A tree click: the file goes to the workspace's Files page and replaces the preview tab there,
   // so looking through files never disturbs the agents. pin keeps the tab (double-click).
-  function open_in_file_page(grid, view, rel_path, root_path, pin) {
+  function open_in_file_page(grid, view, rel_path, root_path, pin, search_hit) {
     const root = root_path || (view.file_panel && view.file_panel.current_root ? view.file_panel.current_root() : view.workspace.path);
     let page = view.pages.find((item) => item.kind === 'files');
     if (!page) {
@@ -1537,7 +1541,7 @@
       page.name = 'Files';
       view.pages.push(page);
     }
-    const pane = open_file_in_grid(grid, view.workspace, rel_path, root, page, { any_group: true, preview: !pin });
+    const pane = open_file_in_grid(grid, view.workspace, rel_path, root, page, { any_group: true, preview: !pin, search_hit });
     if (pane) select_tab(grid, pane);
     return pane;
   }
@@ -1645,6 +1649,11 @@
   }
 
   async function activate_file(grid, pane, index, reload) {
+    const previous = pane.files[pane.active];
+    if (previous && pane.active !== index) previous.pending_search_hit = null;
+    // A previously requested preview must never paint into this tab, including
+    // when the new tab has a dirty buffer and needs no disk read.
+    pane.load_token = (pane.load_token || 0) + 1;
     pane.active = index;
     const file = pane.files[index];
     if (!file) return;
@@ -1691,11 +1700,13 @@
     const root_path = file ? file.root : view.workspace.path;
     const rel_path = file ? file.path : pane.path;
     const request = (pane.load_token = (pane.load_token || 0) + 1);
+    const is_current = () => !pane.disposed && pane.load_token === request &&
+      (!file || pane.files[pane.active] === file);
     let read_done = false;
     try {
       const result = await window.hub.files.read(root_path, rel_path);
       read_done = true;
-      if (pane.disposed || pane.load_token !== request) return;
+      if (!is_current()) return;
       if (refresh && file && (file.dirty || file.conflict || (file.edit_generation || 0) !== refresh.generation)) return;
       const previous = refresh ? editor_view_state(pane) : null;
       if (file) {
@@ -1752,7 +1763,7 @@
         meta.textContent = `${size} · converting document…`;
         pane.body.append(meta);
         const rendered = await window.hub.files.render_document(root_path, rel_path);
-        if (pane.disposed) return;
+        if (!is_current()) return;
         meta.textContent = `${size} · Word document (preview; layout is simplified)`;
         pane.body.append(document_frame(String(rendered.html || '')));
       } else if (kind === 'too_large') {
@@ -1762,7 +1773,7 @@
         pane.body.append(meta, file_unsupported(grid, pane, `${what} (${size}).`));
       }
     } catch (error) {
-      if (pane.disposed) return;
+      if (!is_current()) return;
       if (file && !read_done) file.missing = true;
       pane.body.textContent = '';
       pane.body.append(file_unsupported(grid, pane, `Could not preview this file: ${error_text(error)}`));
@@ -1872,6 +1883,24 @@
       });
     }
     pane.body.append(meta, text);
+    reveal_pending_search(grid, pane, file);
+  }
+
+  function reveal_pending_search(grid, pane, file) {
+    const hit = file.pending_search_hit;
+    if (!hit) return;
+    file.pending_search_hit = null;
+    const editor = pane.body.querySelector('.tf-editor');
+    if (!editor) return;
+    // Opening a file page can mount/resize it after the editor was painted.
+    window.requestAnimationFrame(() => {
+      if (pane.disposed || grid.active_pane !== pane || pane.files[pane.active] !== file ||
+          pane.body.querySelector('.tf-editor') !== editor || pane.element.hidden) return;
+      if (typeof window.reveal_workspace_search_line === 'function') {
+        const matched = window.reveal_workspace_search_line(editor, hit);
+        if (!matched) show_banner(grid, 'This file changed since the search. The original line is shown; search again for the current text.');
+      }
+    });
   }
 
   function schedule_save(grid, pane, file) {
@@ -2088,8 +2117,11 @@
     } else if (!opts.preview) {
       pane.files[index].preview = false;
     }
-    if (already_showing) render_file_tabs(grid, pane);
-    else void activate_file(grid, pane, index, true);
+    pane.files[index].pending_search_hit = opts.search_hit || null;
+    if (already_showing) {
+      render_file_tabs(grid, pane);
+      reveal_pending_search(grid, pane, pane.files[index]);
+    } else void activate_file(grid, pane, index, true);
     view.active_page = visible_page;
     relayout_view(grid, view);
     if (visible_page === page) select_tab(grid, pane);
@@ -2218,7 +2250,8 @@
       host: view.root,
       mode: mode === 'text' ? 'text' : 'name',
       get_root: live_root,
-      on_open: (rel, root) => open_in_file_page(grid, view, rel, root || live_root()),
+      is_current: () => grid.active_view === view && !view.disposed,
+      on_open: (rel, root, hit) => open_in_file_page(grid, view, rel, root, false, hit),
       search_names: (root, query) => window.hub.files.search(root, query),
       search_text: (root, query) => window.hub.files.search_text(root, query),
     });
@@ -2733,6 +2766,9 @@
     }
     const root = pane.worktree && pane.worktree.path ? pane.worktree.path : pane.cwd || view.workspace.path;
     const branch = pane.worktree && pane.worktree.branch ? pane.worktree.branch : '';
+    if (view.file_panel.current_root && view.file_panel.current_root() !== root && window.close_workspace_search) {
+      window.close_workspace_search(view.root);
+    }
     view.file_panel.set_context({
       path: root,
       label: branch ? `${view.workspace.name} · ${branch}` : view.workspace.name,

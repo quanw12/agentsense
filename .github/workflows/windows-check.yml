@@ -18,12 +18,14 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run check
+      - run: node scripts/check_websocket_runtime.js
       - run: npm run check:telegram
       - run: npm run check:pty
       - run: npx electron scripts/check_app_shutdown.js
       - run: npx electron scripts/check_editor_format.js
       - run: npx electron scripts/check_recovery.js
       - run: npx electron scripts/check_file_pages.js
+      - run: npx electron scripts/check_workspace_search.js
       - run: npx electron scripts/codex_review_regressions.js
       - run: npx electron scripts/codex_review_editor_lifecycle.js
       - run: npx electron scripts/codex_review_conflicted_quit.js
